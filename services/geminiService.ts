@@ -4,12 +4,19 @@ import { SYSTEM_PROMPT } from "../constants";
 import { InvoiceData } from "../types";
 
 export const processInvoice = async (base64Data: string, mimeType: string): Promise<InvoiceData> => {
-  // Always create a fresh instance using the current environment key
-  const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
+  const apiKey = process.env.API_KEY;
   
+  // Strict check for valid key to prevent SDK initialization errors in the browser
+  if (!apiKey || apiKey === "" || apiKey === "undefined" || apiKey === "null" || apiKey.length < 10) {
+    throw new Error("KEY_NOT_FOUND");
+  }
+
   try {
+    // Re-initialize with the current environment key
+    const ai = new GoogleGenAI({ apiKey });
+    
     const response = await ai.models.generateContent({
-      model: 'gemini-flash-lite-latest',
+      model: 'gemini-2.5-flash',
       contents: {
         parts: [
           {
@@ -52,16 +59,28 @@ export const processInvoice = async (base64Data: string, mimeType: string): Prom
       },
     });
 
+    // Access .text property directly as per latest SDK guidelines
     const text = response.text;
     if (!text) {
-      throw new Error("No response from AI model.");
+      throw new Error("The model returned an empty response.");
     }
 
-    return JSON.parse(text) as InvoiceData;
+    try {
+      return JSON.parse(text) as InvoiceData;
+    } catch (parseError) {
+      console.error("Failed to parse AI response:", text);
+      throw new Error("The AI returned data in an invalid format.");
+    }
   } catch (error: any) {
-    // Check if error is related to project/key not found
     const errorMsg = error.message || "";
-    if (errorMsg.includes("Requested entity was not found") || errorMsg.includes("API key not found")) {
+    // Check for common API key related errors
+    if (
+      errorMsg.includes("API key not found") || 
+      errorMsg.includes("API Key must be set") ||
+      errorMsg.includes("Requested entity was not found") ||
+      errorMsg.includes("403") ||
+      errorMsg.includes("401")
+    ) {
       throw new Error("KEY_NOT_FOUND");
     }
     throw error;
